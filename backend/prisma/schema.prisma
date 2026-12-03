@@ -1,0 +1,813 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                        String    @id @default(uuid())
+  full_name                 String
+  email                     String    @unique
+  phone                     String    @unique
+  password_hash             String
+  referral_code             String    @unique
+  sponsor_id                String?
+  role                      String    @default("user")
+  is_core_member            Boolean   @default(false)
+  core_member_since         DateTime?
+  core_congratulated        Boolean   @default(false)
+  // Special ROI program: when true, this user earns the bounded N-day /
+  // R%-total cycle (≈ R/N % per day on live principal) INSTEAD of the standard
+  // 1%/day ROI. The two columns below are the per-user TEMPLATE the daily
+  // engine copies into each SpecialRoiCycle (including auto-restarted cycles),
+  // so a custom rate survives even before the first cycle exists.
+  is_special_roi            Boolean   @default(false)
+  special_roi_rate          Decimal   @default(10) // total % paid across one cycle
+  special_roi_duration_days Int       @default(30)
+  // ── DEAD COLUMN — retained for history, read by nothing ──
+  // This used to hold a per-USER 3X cohort flag stamped at registration, and
+  // the engine was selected from it (or from created_at). That was the
+  // account-level classification bug: an existing member's brand-new top-up
+  // inherited "legacy" and was created with no ceiling at all.
+  //
+  // The policy is now selected PER INVESTMENT and persisted on the Deposit row
+  // (Deposit.policy_version). Nothing reads this column to make a decision.
+  // Do not reintroduce a user-level cohort flag. See utils/capPolicy.js.
+  cap_multiplier            Decimal?
+  // ── Admin legacy-ROI override (per user, explicit, audited) ──
+  // Grants this member's FUTURE deposits the LEGACY (uncapped) policy instead
+  // of the default TOPUP_3X_V1, regardless of funding date. Set only via
+  // CapService.setLegacyRoiOverride / POST /admin/users/:userId/legacy-roi-
+  // override, which writes an audit row to ActivationEvent (LEGACY_ROI_ON /
+  // LEGACY_ROI_OFF).
+  //
+  // This is NOT the cohort flag the comment above warns against reviving:
+  // that one was inferred silently from registration date and applied
+  // automatically to every member on one side of it. This one is an explicit,
+  // admin-granted, audited per-user exception, layered on top of capPolicy in
+  // CapService.depositCapFields — capPolicy.js's own per-investment date rule
+  // is unchanged. It only affects deposits created AFTER the flag is set
+  // (existing Deposit rows keep the policy_version they were stamped with at
+  // creation, immutably), and it is never inherited: a user this member
+  // refers is a separate row whose own flag defaults false.
+  legacy_roi_override       Boolean   @default(false)
+  // ── Admin exemption from the Future Nova ₹10,000 top-up gate ──
+  // When true, this member's INCOME withdrawals (ROI / referral / combined)
+  // are allowed without a post-cutover ₹10,000 top-up. Set only via
+  // POST /admin/users/:userId/withdrawal-exemption, audited on ActivationEvent
+  // (INCOME_EXEMPT_ON / INCOME_EXEMPT_OFF). Read by
+  // WithdrawalReactivationService.getStatus. Never inherited; the 3X renewal
+  // freeze is a separate gate and is NOT lifted by this flag.
+  income_withdrawal_exempt  Boolean   @default(false)
+  saved_upi_id              String?
+  upi_qr_url                String?
+  profile_picture_url       String?
+  created_at                DateTime  @default(now())
+
+  sponsor   User?  @relation("Referral", fields: [sponsor_id], references: [id])
+  referrals User[] @relation("Referral")
+
+  wallet             Wallet?
+  deposits           Deposit[]
+  transactions       Transaction[]
+  withdrawals        Withdrawal[]
+  investmentPayments InvestmentPayment[]
+  principalSnapshots PrincipalBalanceSnapshot[]
+  otps               Otp[]
+  promotionViews     PromotionView[]
+  usdtDeposits       UsdtDeposit[]
+  specialRoiCycles   SpecialRoiCycle[]
+  teamTurnoverRank   TeamTurnoverRank?
+  capCredits         CapCredit[]
+  roiResetEntries    RoiResetEntry[]
+  ecommerceLink      EcommerceLink?
+  linkTokens         LinkToken[]
+  activationEvents   ActivationEvent[]
+  shoppingBills      ShoppingBill[]
+
+  @@index([sponsor_id])
+  @@index([created_at])
+  @@index([is_special_roi])
+  @@index([cap_multiplier])
+  @@index([legacy_roi_override])
+}
+
+// Three live wallets. There was a fourth, `future_stake_balance`, belonging to a
+// programme that has been retired outright — see the RETIRED PROGRAMME note at
+// the end of this file. Its column is deliberately still in the database and
+// deliberately absent from this model: nothing in the application may read or
+// write it again.
+model Wallet {
+  user_id           String   @id
+  principal_balance Decimal  @default(0)
+  roi_balance       Decimal  @default(0)
+  referral_balance  Decimal  @default(0)
+  updated_at        DateTime @updatedAt
+
+  // Signed running total of principal an admin has added or removed through
+  // the wallet editor WITHOUT a matching Deposit: reductions push it negative,
+  // corrections push it positive. A Deposit-backed admin top-up never touches
+  // it. Two readers:
+  //   - AdminService.updateUserWallet: while it is negative, a later raise
+  //     first PUTS BACK that removed principal (no deposit, no referral bonus,
+  //     no ₹10,000 minimum) and only the excess counts as new money — so
+  //     lowering and re-raising a balance can never mint a bonus.
+  //   - AdminService.processRetroactiveAdjustments: subtracted from the
+  //     "untracked principal" figure, so a correction is never swept into a
+  //     bonus-paying ADMIN_RETROACTIVE deposit.
+  // Starts at 0 for every wallet: edits made before this column existed are
+  // not tracked.
+  admin_principal_adjustment Decimal @default(0)
+
+  user User @relation(fields: [user_id], references: [id])
+}
+
+model Deposit {
+  id          String    @id @default(uuid())
+  user_id     String
+  amount      Decimal
+  source      String?
+  is_active   Boolean   @default(true)
+  last_roi_at DateTime?
+  lock_start  DateTime  @default(now())
+  lock_end    DateTime?
+  created_at  DateTime  @default(now())
+
+  // ── Immutable engine tag, decided at creation from THIS deposit's own
+  // funding time and never recomputed ──
+  // 'LEGACY'      — funded before 2026-09-01 00:00 IST. Uncapped, 200-day
+  //                 principal lock, principal separately withdrawable.
+  // 'TOPUP_3X_V1' — funded at/after the cutoff. Own 3X budget, own clock
+  //                 (3 / daily rate: 600 days at 0.5%), principal returned
+  //                 inside the payout stream.
+  // NULL on rows written before this column existed; those are all pre-cutoff
+  // and therefore legacy, and capPolicy.isTopupDeposit falls back to
+  // `max_eligible IS NOT NULL`, which is the equivalent marker.
+  policy_version String?
+
+  // ── 3X ROI cap, per investment ──
+  // All NULL/0/false for LEGACY deposits, which is exactly the state every
+  // pre-existing row already has after the additive migration — no backfill,
+  // no historical row touched. A deposit is CAPPED only when max_eligible is
+  // non-null; the earning engines treat a null ceiling as "not part of the 3X
+  // system" and leave it alone.
+  //
+  // max_eligible is the TOTAL lifetime payout, principal INCLUDED: 1X of it
+  // is the invested capital coming back and 2X is profit. So a 1,000
+  // investment starts at total_received = 0 / max_eligible = 3,000, pays 5 a
+  // day (0.5% of its OWN cycle principal) for 600 days, and returns 3,000 in
+  // total — never 4,000. max_eligible is 3 x cycle_amount (below): an admin
+  // "Recalculate 3X cycle" rewrites both together and keeps total_received. Because the capital arrives inside that stream, a capped member's
+  // principal is never separately withdrawable and the 200-day unlock does
+  // not apply to them.
+  cap_multiplier Decimal?
+  max_eligible   Decimal?
+  total_received Decimal   @default(0)
+  is_capped      Boolean   @default(false)
+  capped_at      DateTime?
+
+  // ── 3X cycle principal (8 Oct 2026) ──
+  // The principal this 3X cycle EARNS on: the daily ROI is rate x cycle_amount
+  // and the ceiling is max_eligible = 3 x cycle_amount. Stamped equal to
+  // `amount` when a 3X row is created (backfilled the same way for older 3X
+  // rows), and changed afterwards ONLY by the admin wallet editor's
+  // "Recalculate 3X cycle" mode (AdminService.updateUserWallet, RECALCULATE),
+  // which rewrites cycle_amount + max_eligible together and keeps
+  // total_received. NULL on LEGACY rows. Readers use
+  // `cycle_amount ?? amount` (capPolicy.cycleBaseOf) for 3X rows.
+  //
+  // `amount` is never rewritten: it stays "money actually received" for
+  // turnover, referral bonus, Future Nova, analytics, exports and the renewal
+  // requirement of an exhausted cycle.
+  cycle_amount     Decimal?
+  // When an admin last recalculated this cycle. Admin-only; never sent to a
+  // member.
+  cycle_rebased_at DateTime?
+
+  // ── Renewal gate ──
+  // An exhausted investment freezes ALL of the member's withdrawals until a
+  // new top-up of at least `amount` is made. That renewing deposit's id is
+  // recorded here, one-for-one; while this is NULL on a capped row the member
+  // stays frozen. Deliberately a plain column rather than a self-relation:
+  // the pairing is an audit fact, and nothing needs to traverse it in Prisma.
+  renewed_by_deposit_id String?
+  renewed_at            DateTime?
+
+  // ── Authoritative funding instant ──
+  // When the business verifiably received this money. On the live path that is
+  // the admin-approval instant (there is no payment webhook; approval IS the
+  // receipt). Backfilled from created_at for historical rows — documented as
+  // best evidence, since created_at was doubling as both row-birth and funding
+  // time before this column existed. The policy decision (policy_version) was
+  // made from this same instant at creation; this column makes it auditable.
+  funds_received_at DateTime?
+
+  user       User        @relation(fields: [user_id], references: [id])
+  capCredits CapCredit[]
+
+  @@index([user_id])
+  @@index([created_at])
+  @@index([is_active])
+  @@index([last_roi_at])
+  @@index([user_id, is_active, last_roi_at])
+  @@index([lock_end])
+  @@index([is_active, lock_end])
+  @@index([user_id, is_capped])
+  @@index([is_active, is_capped, last_roi_at])
+  // Drives the renewal-gate lookup on every withdrawal request and the
+  // FOR UPDATE SKIP LOCKED slot claim on every deposit.
+  @@index([user_id, is_capped, renewed_by_deposit_id])
+  // Splitting a mixed account into its legacy and 3X halves happens on every
+  // ROI run and every withdrawal, so it gets its own covering index.
+  @@index([user_id, policy_version])
+}
+
+// ── 3X cap allocation ledger ──
+// One row per (investment, engine, IST day) recording how much of that day's
+// credit was charged against that investment's 3X ceiling.
+//
+// Why this exists rather than deriving totals from Transaction: the transaction
+// ledger RE-STATES amounts it did not credit — FUTURE_STAKE_UNLOCK replays the
+// original stake amount 200 days after it was paid — so any lifetime total
+// summed from Transaction.amount silently double-counts. This table only ever
+// records real headroom consumption.
+//
+// The unique key is also the durable idempotency backstop: a second credit for
+// the same investment, engine and IST day raises P2002 and rolls the whole
+// transaction back rather than paying twice.
+model CapCredit {
+  id          String   @id @default(uuid())
+  deposit_id  String
+  user_id     String
+  source_type String // ROI | SPECIAL_ROI
+  credit_date String   @db.Char(10) // IST date, YYYY-MM-DD
+  amount      Decimal
+  created_at  DateTime @default(now())
+
+  deposit Deposit @relation(fields: [deposit_id], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([deposit_id, source_type, credit_date])
+  @@index([user_id])
+  @@index([user_id, credit_date])
+  @@index([credit_date])
+  @@index([deposit_id])
+}
+
+model Transaction {
+  id               String   @id @default(uuid())
+  user_id          String
+  wallet_type      String
+  type             String
+  reference_id     String?
+  amount           Decimal
+  corrected_amount Decimal?
+  description      String?
+  created_at       DateTime @default(now())
+
+  user User @relation(fields: [user_id], references: [id])
+
+  @@index([user_id])
+  @@index([type])
+  @@index([created_at])
+  @@index([user_id, type])
+  @@index([user_id, type, created_at])
+  @@index([type, created_at])
+}
+
+model Withdrawal {
+  id               String    @id @default(uuid())
+  user_id          String
+  wallet_type      String
+  requested_amount Decimal
+  admin_charge     Decimal   @default(0)
+  net_amount       Decimal
+  upi_id           String?
+  status           String    @default("PENDING")
+  // Optional note the admin gives when rejecting; shown to the member.
+  reject_reason    String?
+  // NULL = the member's own request. 'ADMIN' = a principal cut made in the
+  // admin wallet editor, booked as an already-APPROVED principal withdrawal
+  // (15 Oct 2026). Admin-only: never sent to the member.
+  source           String?
+  otp_id           String?   @unique
+  created_at       DateTime  @default(now())
+  processed_at     DateTime?
+
+  user User @relation(fields: [user_id], references: [id])
+  otp  Otp? @relation(fields: [otp_id], references: [id])
+
+  @@index([user_id])
+  @@index([status])
+  @@index([created_at])
+  @@index([status, created_at])
+  @@index([status, processed_at])
+  @@index([user_id, wallet_type, status])
+}
+
+model EmailEvent {
+  id           String   @id @default(uuid())
+  email_id     String?
+  event_type   String
+  recipient    String
+  subject      String?
+  reference_id String?
+  bounce_type  String?
+  reason       String?
+  raw          Json?
+  occurred_at  DateTime @default(now())
+  created_at   DateTime @default(now())
+
+  @@index([recipient])
+  @@index([event_type])
+  @@index([reference_id])
+  @@index([email_id])
+  @@index([created_at])
+  @@map("email_events")
+}
+
+model Otp {
+  id                        String    @id @default(uuid())
+  user_id                   String
+  type                      String    @default("WITHDRAWAL")
+  hashed_otp                String
+  payload                   Json?
+  expires_at                DateTime
+  attempts                  Int       @default(0)
+  max_attempts              Int       @default(3)
+  status                    String    @default("PENDING")
+  request_ip                String?
+  // Short-lived bearer issued after /verify-otp. Persisted (not in-memory) so
+  // it survives cluster worker round-robin between verify and submit.
+  verified_token_hash       String?
+  verified_token_expires_at DateTime?
+  created_at                DateTime  @default(now())
+  updated_at                DateTime  @updatedAt
+
+  user       User        @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  withdrawal Withdrawal?
+
+  @@index([user_id, type, status])
+  @@index([expires_at, status])
+  @@index([user_id, type, created_at])
+  @@index([verified_token_hash])
+  @@map("otps")
+}
+
+model RoiRun {
+  id          String   @id @default(uuid())
+  run_date    String   @unique
+  executed_at DateTime @default(now())
+  status      String   @default("COMPLETED")
+}
+
+// ── ROI balance reset (one-time policy event) ──
+// At the 2026-09-01 00:00 IST policy boundary every member holding a ROI wallet
+// balance of at least RESET_THRESHOLD has that balance set to zero. The event is
+// a business decision, not a correction, so it is recorded rather than hidden:
+// these two tables are the permanent, queryable answer to "who held how much,
+// and how much was removed".
+//
+// Nothing here is derived or recomputed. `roi_before` is the exact balance read
+// under the row lock in the same transaction that zeroed it, so the audit and
+// the money can never disagree. A matching Transaction row (type ROI_RESET) is
+// written for every affected member as well, so the change is visible in their
+// own statement rather than appearing as an unexplained drop.
+//
+// Deliberately NOT a soft flag on Wallet: the balance genuinely becomes zero,
+// and the history of what it was lives here.
+model RoiResetRun {
+  id                   String   @id @default(uuid())
+  // Idempotency key. Exactly one COMPLETED run may exist per key, so a repeated
+  // invocation — cron retry, double-click, redeploy — is a no-op rather than a
+  // second wipe. The reset is not a daily job; it happens once, ever.
+  run_key              String   @unique
+  // The policy instant this run enforces (the cutoff), as distinct from
+  // executed_at, which is when the job actually got to run. They differ
+  // whenever the job runs late, and the audit needs both.
+  effective_at         DateTime
+  executed_at          DateTime @default(now())
+  threshold            Decimal
+  users_scanned        Int      @default(0)
+  users_reset          Int      @default(0)
+  total_zeroed         Decimal  @default(0)
+  withdrawals_rejected Int      @default(0)
+  dry_run              Boolean  @default(false)
+  status               String   @default("COMPLETED") // RUNNING | COMPLETED | COMPLETED_WITH_ERRORS
+  note                 String?
+
+  entries RoiResetEntry[]
+
+  @@index([executed_at])
+}
+
+// One row per member whose ROI balance was zeroed. Append-only.
+model RoiResetEntry {
+  id                   String   @id @default(uuid())
+  run_id               String
+  user_id              String
+  // The exact balance the member held immediately before the write.
+  roi_before           Decimal
+  // What was removed. Equal to roi_before for a full zeroing; kept as its own
+  // column so a future partial policy does not need a schema change to stay
+  // auditable.
+  amount_zeroed        Decimal
+  roi_after            Decimal  @default(0)
+  // ROI withdrawals that were still PENDING when the balance was removed. A
+  // withdrawal is only debited at APPROVAL, so these had no money behind them
+  // any more and were rejected in the same transaction rather than being left
+  // to fail forever at the approval step.
+  pending_roi_amount   Decimal  @default(0)
+  withdrawals_rejected Int      @default(0)
+  created_at           DateTime @default(now())
+
+  run  RoiResetRun @relation(fields: [run_id], references: [id], onDelete: Cascade)
+  user User        @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([run_id, user_id])
+  @@index([user_id])
+  @@index([run_id])
+}
+
+// ── Special ROI program ──
+// A bounded earning window for admin-selected users. Instead of the standard
+// 1%/day ROI, the user earns rate_percent (default 10%) spread across
+// duration_days (default 30) daily credits — i.e. (rate_percent/duration_days)%
+// per day applied to their LIVE principal each day. When days_paid reaches
+// duration_days the cycle COMPLETES; the daily engine then auto-starts the next
+// cycle (cycle_number + 1) on the next run while the user stays flagged.
+// Only ONE ACTIVE cycle per user is allowed (enforced in application logic).
+model SpecialRoiCycle {
+  id            String   @id @default(uuid())
+  user_id       String
+  cycle_number  Int      @default(1)
+  base_amount   Decimal  @default(0) // live principal captured when the cycle started (reference)
+  rate_percent  Decimal  @default(10) // total % paid across the whole cycle
+  duration_days Int      @default(30)
+  total_target  Decimal  @default(0) // base_amount * rate_percent/100 (informational estimate)
+  total_paid    Decimal  @default(0) // sum of daily credits actually paid this cycle
+  days_paid     Int      @default(0)
+  start_date    String   @db.Char(10) // IST date the cycle began
+  end_date      String   @db.Char(10) // start_date + duration_days - 1 (informational)
+  last_roi_date String?  @db.Char(10) // IST date of the most recent daily credit (idempotency)
+  status        String   @default("ACTIVE") // ACTIVE | COMPLETED | CANCELLED
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([status])
+  @@index([user_id, status])
+}
+
+model PrincipalBalanceSnapshot {
+  id                  String   @id @default(uuid())
+  user_id             String
+  snapshot_date       String   @db.Char(10)
+  principal_balance   Decimal
+  total_deposits      Decimal  @default(0)
+  num_active_deposits Int      @default(0)
+  created_at          DateTime @default(now())
+
+  user User @relation(fields: [user_id], references: [id])
+
+  @@unique([user_id, snapshot_date])
+  @@index([user_id])
+  @@index([snapshot_date])
+  @@index([created_at])
+}
+
+model SystemSetting {
+  id                   Int      @id @default(1)
+  daily_roi_percentage Decimal  @default(0.5)
+  // Future Nova merger cutover: income withdrawals need a ₹10,000 top-up
+  // submitted at/after this instant. Set once, when the migration runs.
+  withdrawal_reactivation_at DateTime @default(now())
+  updated_at           DateTime @updatedAt
+}
+
+model InvestmentPayment {
+  id              String    @id @default(uuid())
+  user_id         String
+  amount_entered  Decimal
+  amount_credited Decimal?
+  screenshot_url  String
+  status          String    @default("pending")
+  admin_note      String?
+  // The approval instant, stamped explicitly. updated_at is overwritten by any
+  // later write, so it cannot serve as approval evidence; this can.
+  approved_at     DateTime?
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+
+  user User @relation(fields: [user_id], references: [id])
+
+  @@index([user_id])
+  @@index([status])
+  @@index([created_at])
+  @@index([status, created_at])
+}
+
+model PaymentSetting {
+  id                 Int      @id @default(1)
+  upi_id             String   @default("")
+  qr_image_url       String   @default("")
+  account_holder     String   @default("")
+  bank_name          String   @default("")
+  bank_branch        String   @default("")
+  ifsc_code          String   @default("")
+  account_number     String   @default("")
+  usdt_bep20_address String   @default("")
+  updated_at         DateTime @updatedAt
+}
+
+model UsdtDeposit {
+  id              String   @id @default(uuid())
+  user_id         String
+  usdt_amount     Decimal
+  tx_hash         String
+  amount_credited Decimal?
+  status          String   @default("pending")
+  admin_note      String?
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  user User @relation(fields: [user_id], references: [id])
+
+  @@index([user_id])
+  @@index([status])
+  @@index([created_at])
+  @@index([status, created_at])
+}
+
+// ── RETIRED PROGRAMME: Future Stake ──
+// The `FutureStake` and `FutureStakeRun` models, and `Wallet.future_stake_balance`,
+// used to live here. The programme is retired outright (owner decision,
+// 2026-09-02): nothing generates it, nothing pays it, and no member holds a
+// claim on it. The models are gone so the application cannot touch that data
+// again, by construction rather than by discipline.
+//
+// The TABLES AND THE COLUMN ARE STILL IN THE DATABASE and are meant to stay
+// there — they are the historical record of what the programme paid. Production
+// deploys with `prisma migrate deploy`, which applies migration files only and
+// never drops what a schema stops mentioning, so they survive untouched.
+//
+// TWO CONSEQUENCES, both deliberate:
+//   1. `prisma db push` (DEMO_MODE, and `npm run start:bootstrap`) WOULD drop
+//      them, because push makes the database match this file. That is correct
+//      for the throwaway demo database and must never be pointed at production.
+//   2. `prisma migrate dev` will see the tables as drift and offer to drop
+//      them. Decline. Nothing in the app needs them; history does.
+//
+// Historical Transaction rows (wallet_type 'FUTURE_STAKE', types FUTURE_STAKE /
+// FUTURE_STAKE_UNLOCK / WITHDRAWAL_FUTURE_STAKE) are untyped strings with no FK,
+// so they keep rendering in members' statements exactly as before. Do not delete
+// them: they are the only surviving evidence of what was paid, and CapCredit
+// exists precisely because FUTURE_STAKE_UNLOCK re-states amounts it did not
+// credit (see the note on CapCredit above).
+
+model Promotion {
+  id          String    @id @default(uuid())
+  title       String
+  description String?
+  image_url   String
+  link_url    String?
+  cta_text    String?
+  is_active   Boolean   @default(true)
+  priority    Int       @default(0)
+  starts_at   DateTime  @default(now())
+  ends_at     DateTime?
+  created_at  DateTime  @default(now())
+  updated_at  DateTime  @updatedAt
+
+  views PromotionView[]
+
+  @@index([is_active, priority])
+  @@index([starts_at])
+  @@index([ends_at])
+}
+
+model PromotionView {
+  user_id        String
+  promotion_id   String
+  last_seen_date String   @db.Char(10)
+  hidden_forever Boolean  @default(false)
+  updated_at     DateTime @updatedAt
+
+  user      User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  promotion Promotion @relation(fields: [promotion_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, promotion_id])
+  @@index([promotion_id])
+  @@index([user_id, hidden_forever])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SHOPPING ACTIVATION GATE + TFG-E-commerce INTEGRATION
+// Design: docs/specs/2026-09-01-shopping-activation-and-commerce-integration.md
+//
+// Accounts REGISTERED at/after the 3X cutoff (2026-09-01 00:00 IST) must
+// complete ₹2,000 (200,000 paise) of net delivered merchandise shopping on
+// TFG-E-commerce before any withdrawal is allowed. Income accrues normally
+// from day one — the gate is withdrawal-only, by owner decision D3. Members
+// registered before the cutoff are structurally exempt: the gate derives from
+// User.created_at and never stores an account-level flag, so it cannot leak
+// into deposit classification (which stays per-deposit in capPolicy).
+// ═══════════════════════════════════════════════════════════════════════════
+
+// One TFG account ↔ one Store account, forever one-to-one in both directions
+// (both columns unique). Created only by the token-exchange flow — never by
+// email/phone matching. Revocation keeps the row (status REVOKED) and is an
+// admin support action recorded in ActivationEvent.
+model EcommerceLink {
+  id                String    @id @default(uuid())
+  user_id           String    @unique
+  // TFG-E-commerce User.id (cuid) — that system's immutable internal key.
+  ecom_user_id      String    @unique
+  ecom_firebase_uid String?
+  status            String    @default("ACTIVE") // ACTIVE | REVOKED
+  linked_via        String    @default("TOKEN_EXCHANGE") // TOKEN_EXCHANGE | ADMIN
+  correlation_id    String?
+  created_at        DateTime  @default(now())
+  revoked_at        DateTime?
+  revoked_by        String?
+  revoke_reason     String?
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+// Short-lived, single-use account-linking token. Only the sha-256 hash is
+// stored; the raw token travels once, inside the deep link the member opens on
+// the Store. Claimed atomically (updateMany on used_at IS NULL), so replay and
+// double-use are structurally impossible.
+model LinkToken {
+  id             String    @id @default(uuid())
+  token_hash     String    @unique
+  user_id        String
+  correlation_id String
+  expires_at     DateTime
+  used_at        DateTime?
+  created_at     DateTime  @default(now())
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([expires_at])
+}
+
+// Immutable receipt of every signed event the Store delivered. The PRIMARY KEY
+// is the producer's event id, so a duplicate delivery is a P2002 → answered
+// 200 duplicate:true without reprocessing. Rows are never deleted.
+// No FK on order_id/user ids: events can legitimately arrive for orders and
+// accounts this database has never seen (e.g. before a link exists).
+model CommerceInboxEvent {
+  id           String    @id // producer event id (ULID minted by the Store outbox)
+  producer     String
+  event_type   String
+  schema_ver   Int       @default(1)
+  order_id     String
+  order_seq    Int
+  payload      Json
+  status       String    @default("RECEIVED") // RECEIVED | APPLIED | IGNORED_STALE | FAILED
+  error        String?
+  received_at  DateTime  @default(now())
+  processed_at DateTime?
+
+  @@index([order_id])
+  @@index([status, received_at])
+}
+
+// Local, always-current view of one Store order's value. Events are per-order
+// SNAPSHOTS with a monotonic order_seq — an older seq is ignored, a replay of
+// the same seq is a harmless overwrite with identical values. Deliberately
+// FK-less so admin user-deletion and pre-link events cannot violate constraints.
+//
+// HISTORY ONLY. These rows used to drive activation; they no longer feed any
+// decision. A member's ID activates on admin-approved ShoppingBill rows and on
+// nothing else.
+model CommerceOrderProjection {
+  order_id           String   @id // Store Order.id
+  user_id            String // TFG user (resolved via EcommerceLink at apply time)
+  ecom_user_id       String
+  order_seq          Int
+  net_eligible_paise Int // merchandise (subtotal − discount) net of settled refunds; 0 when not qualified
+  order_state        String // DELIVERED | REFUNDED | CANCELLED | ...
+  channel            String? // WEBSITE | WHATSAPP | OFFLINE
+  order_created_at   DateTime
+  updated_at         DateTime @updatedAt
+
+  @@index([user_id])
+}
+
+// Append-only audit of everything that ever changed a member's activation:
+// link created/revoked, admin override on/off, reconciliation hold on/off, and
+// the computed ACTIVATED / SUSPENDED transitions the inbox recompute observed.
+// Current override/hold state is the LATEST row of the pair — no mutable flag
+// to drift out of sync with its own history.
+//
+// LEGACY_ROI_ON / LEGACY_ROI_OFF (CapService.setLegacyRoiOverride) reuse this
+// same append-only audit table for a DIFFERENT flag — User.legacy_roi_override
+// — and are the exception to the paragraph above: that flag IS a plain mutable
+// column (mirroring is_special_roi), read directly rather than derived from
+// the latest matching row here. These two kinds exist purely so a legacy-ROI
+// grant/revoke is traceable to an admin and a reason, same as every other
+// admin action in this table.
+model ActivationEvent {
+  id             String   @id @default(uuid())
+  user_id        String
+  kind           String // LINK_CREATED | LINK_REVOKED | OVERRIDE_ON | OVERRIDE_OFF | HOLD_ON | HOLD_OFF | ACTIVATED | SUSPENDED | LEGACY_ROI_ON | LEGACY_ROI_OFF | INCOME_EXEMPT_ON | INCOME_EXEMPT_OFF
+  reason         String?
+  actor_id       String? // admin user id for manual kinds; null for computed transitions
+  correlation_id String?
+  meta           Json?
+  created_at     DateTime @default(now())
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, kind, created_at])
+  @@index([user_id, created_at])
+}
+
+// ── Manual shopping-bill activation ──
+// A member shops (wherever — the TFG Store is now just a shop), photographs the
+// bill, and uploads it here. The bill carries their member ID. An admin reads
+// it, types in the amount they can actually see on it, and approves. That
+// approval is the ONLY thing that activates an account.
+//
+// WHY MANUAL. Store-order events used to drive activation automatically, but an
+// order only ever counted once an admin marked it DELIVERED — so a member who
+// paid online was left inactive with nothing to show for it. Rather than deepen
+// that coupling, activation now rests on a document a human has read.
+//
+// TWO AMOUNTS, ON PURPOSE. `claimed_amount` is what the member typed; it is
+// never trusted. `verified_amount` is what the admin read off the bill, and it
+// is the only figure that counts toward the activation threshold or the
+// sponsor's 10% commission. A bill is worth nothing until someone has looked.
+//
+// APPEND-ONLY IN SPIRIT. A rejected bill is kept, not deleted — the member can
+// see why it failed, and the admin note explains it. Re-uploading creates a new
+// row, so the whole history of what was submitted stays readable.
+model ShoppingBill {
+  id       String @id @default(uuid())
+  user_id  String
+  // Cloudinary secure_url. A bill is the evidence behind an activation, so it
+  // must outlive a redeploy — never the container filesystem, which Railway
+  // discards on every deploy.
+  bill_url String
+
+  // What the member says the bill is. All optional: the admin's own reading is
+  // what counts, and nobody should be blocked from uploading by a form field.
+  bill_number String?
+  shop_name   String?
+  bill_date   DateTime?
+
+  claimed_amount  Decimal
+  verified_amount Decimal?
+
+  // PENDING | APPROVED | REJECTED (never approved) | REVOKED (approval undone)
+  status         String    @default("PENDING")
+  admin_note     String?
+  reviewed_by    String?
+  reviewed_at    DateTime?
+  correlation_id String?
+  created_at     DateTime  @default(now())
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([status])
+  @@index([status, created_at])
+  @@index([user_id, status])
+}
+
+// ── Team-turnover leaderboard (materialized) ──
+// One row per non-admin user, holding their pre-computed team-turnover ranking.
+// Recomputed as a whole by AnalyticsService.recomputeLeaderboard() on a schedule
+// (leaderboardCron, every 30 min) + on-demand via the admin "Refresh now" button.
+// Reads are then a cheap indexed scan instead of a per-request recursive CTE.
+//
+// total_turnover = self_deposit + team_deposit, where team_deposit is the sum of
+// all deposits in the user's downline within MAX_DEPTH (11) levels — the SAME
+// definition TeamTurnoverService uses for the per-user page, so the numbers
+// reconcile. `rank` is a dense 1..N ordering by total_turnover desc.
+model TeamTurnoverRank {
+  user_id        String   @id
+  rank           Int
+  self_deposit   Decimal  @default(0)
+  team_deposit   Decimal  @default(0)
+  total_turnover Decimal  @default(0)
+  team_size      Int      @default(0)
+  direct_count   Int      @default(0)
+  computed_at    DateTime @default(now())
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([rank])
+  @@index([total_turnover])
+}

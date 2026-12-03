@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Finvesta</title>
+    <script>window.__RS__ = '₱V';</script>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <!-- First-paint splash: the ₱V coin turning on the app background while
+         the bundle loads. React replaces everything inside #root on mount.
+         A small hand-written copy of the coin in src/components/system/pv-coin.jsx
+         (the loader variant) — same size, speed and clock, so the React loader
+         picks the rotation up where this one leaves off. -->
+    <!-- <style>
+      html { background: #040806; }
+      .splash { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(28rem 28rem at 50% 50%, rgb(220 182 101 / 0.1), transparent 70%), #040806; }
+      .splash-coin { --d: 56px; --t: 4.76px; position: relative; width: var(--d); height: var(--d); perspective: 252px; }
+      .splash-coin b, .splash-coin b i, .splash-coin b u { position: absolute; display: block; }
+      .splash-coin .tilt, .splash-coin .spin { inset: 0; transform-style: preserve-3d; }
+      .splash-coin .tilt { transform: rotateX(-8deg) rotateZ(-7deg); }
+      .splash-coin .spin { animation: splash-spin 1.8s linear infinite; }
+      .splash-coin .face { inset: 0; border-radius: 50%; overflow: hidden; backface-visibility: hidden; background: #c99c41; }
+      .splash-coin .face svg { display: block; width: 100%; height: 100%; }
+      .splash-coin .front { transform: translateZ(calc(var(--t) / 2)); }
+      .splash-coin .back { transform: rotateY(180deg) translateZ(calc(var(--t) / 2)); }
+      .splash-coin .edge i { top: 50%; left: 50%; width: 5.9px; height: var(--t); margin: calc(var(--t) / -2) 0 0 -2.95px; backface-visibility: hidden; background: linear-gradient(90deg, rgb(60 38 4 / 0.55) 0%, transparent 28%, rgb(255 244 200 / 0.28) 52%, transparent 76%, rgb(60 38 4 / 0.55) 100%), linear-gradient(180deg, #f3dc9b 0%, #c2953d 16%, #96701f 50%, #c2953d 84%, #f3dc9b 100%); }
+      @keyframes splash-spin { to { transform: rotateY(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .splash-coin .spin { animation: none; } }
+    </style> -->
+        <!-- First-paint splash: the Finvesta emblem in a navy ellipse with a gold arc
+         circling it, on the app background while the bundle loads. React
+         replaces everything inside #root on mount. A small hand-written copy of
+         the loader in src/components/system/pv-coin.jsx — same size, speed and
+         clock, so the React loader picks the animation up where this one leaves
+         off. Needs /finvesta-logo.png in /public. -->
+    <style>
+      html { background: #f5f7fb; }
+      .splash { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(28rem 28rem at 50% 50%, rgb(42 91 208 / 0.1), transparent 70%), #f5f7fb; }
+      .splash-loader { --d: 72px; --ring: 2.52px; position: relative; display: grid; place-items: center; width: var(--d); height: var(--d); }
+      .splash-loader > * { grid-area: 1 / 1; }
+      .splash-track { width: 100%; height: 100%; box-sizing: border-box; border-radius: 50%; border: var(--ring) solid rgb(18 52 111 / 0.1); }
+      .splash-ring { width: 100%; height: 100%; border-radius: 50%; background: conic-gradient(from 0deg, transparent 0 38%, rgb(224 168 46 / 0.2) 52%, #f0c14b 100%); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--ring)), #000 calc(100% - var(--ring) + 1px)); mask: radial-gradient(farthest-side, transparent calc(100% - var(--ring)), #000 calc(100% - var(--ring) + 1px)); animation: splash-spin 1.8s linear infinite; }
+      .splash-badge { position: relative; width: 56px; height: 37px; overflow: hidden; border-radius: 50%; box-shadow: 0 8px 22px -10px rgb(11 27 58 / 0.65); animation: splash-pulse 1.8s ease-in-out infinite; }
+      .splash-emblem { position: relative; display: block; width: 56px; height: 37px; overflow: hidden; border-radius: 50%; background-color: #061a45; background-image: radial-gradient(ellipse at 50% 35%, #123a82 0%, #0a2457 55%, #061a45 100%); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14) inset; }
+      .splash-emblem i { position: absolute; left: 6.16px; top: 6.03px; width: 43.68px; height: 24.94px; background-image: url(/finvesta-logo.png); background-repeat: no-repeat; background-size: 66.66px 44.44px; background-position: -10.46px -1.2px; }
+      .splash-sheen { position: absolute; top: -10%; bottom: -10%; left: 0; width: 45%; background-image: linear-gradient(100deg, transparent 0%, rgb(255 255 255 / 0.4) 50%, transparent 100%); transform: translateX(-120%); animation: splash-sheen 1.8s ease-in-out infinite; }
+      @keyframes splash-spin { to { transform: rotate(360deg); } }
+      @keyframes splash-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+      @keyframes splash-sheen { 0% { transform: translateX(-120%); } 60%, 100% { transform: translateX(330%); } }
+      @media (prefers-reduced-motion: reduce) { .splash-ring, .splash-badge, .splash-sheen { animation: none; } }
+    </style>
+  </head>
+  <body>
+    <!-- <div id="root">
+      <div class="splash" role="status" aria-label="Loading">
+        <div class="splash-coin" aria-hidden="true">
+          <b class="tilt"><b class="spin">
+            <b class="face front"><svg viewBox="0 0 200 200"><defs><linearGradient id="sp-r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff4c6"/><stop offset=".45" stop-color="#d3a548"/><stop offset="1" stop-color="#7b591a"/></linearGradient><radialGradient id="sp-f" cx="36%" cy="28%" r="86%"><stop offset="0" stop-color="#fdf0bd"/><stop offset=".32" stop-color="#e7c670"/><stop offset=".7" stop-color="#c0943c"/><stop offset="1" stop-color="#8f6922"/></radialGradient></defs><circle cx="100" cy="100" r="100" fill="url(#sp-r)"/><circle cx="100" cy="100" r="90" fill="url(#sp-f)"/><g transform="translate(100 100) scale(1.22) translate(-100 -100)" fill="#fffbe6" stroke="#fffbe6"><path d="M67 126V79.5h15.5a14.25 14.25 0 0 1 0 28.5H67" fill="none" stroke-width="9.5"/><path d="M56 89h47M56 98.5h47" fill="none" stroke-width="3.6"/><path d="M105 74.75h10.4l9.1 34.5 9.1-34.5H144L129.6 126h-10.2z" stroke="none"/></g></svg></b>
+            <b class="edge" id="splash-edge" style="inset:0;transform-style:preserve-3d"></b>
+            <b class="face back"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="100" fill="url(#sp-r)"/><circle cx="100" cy="100" r="90" fill="url(#sp-f)"/></svg></b>
+          </b></b>
+        </div>
+      </div>
+      <script>
+        (function () {
+          var edge = document.getElementById('splash-edge');
+          for (var i = 0; i < 36; i++) {
+            var seg = document.createElement('i');
+            seg.style.transform = 'rotateZ(' + i * 10 + 'deg) translateY(-28px) rotateX(90deg)';
+            edge.appendChild(seg);
+          }
+        })();
+      </script>
+    </div> -->
+            <body>
+    <div id="root">
+      <div class="splash" role="status" aria-label="Loading">
+        <div class="splash-loader" aria-hidden="true">
+          <span class="splash-track"></span>
+          <span class="splash-ring"></span>
+          <span class="splash-badge"><span class="splash-emblem"><i></i></span><span class="splash-sheen"></span></span>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

@@ -1,0 +1,1 @@
+web: if [ "$DEMO_MODE" = "true" ]; then npx prisma db push --accept-data-loss --skip-generate; else npx prisma migrate deploy; fi && node src/server.js
