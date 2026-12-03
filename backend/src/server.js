@@ -141,6 +141,7 @@ const allowedOrigins = [
   'https://finvesta.netlify.app',
   'https://thefuturegrowth.in',
   'https://www.thefuturegrowth.in',
+  'https://future-growth.vercel.app',
   process.env.FRONTEND_URL,
 ].filter(Boolean);
 
