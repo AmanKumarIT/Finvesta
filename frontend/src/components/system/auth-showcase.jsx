@@ -13,7 +13,7 @@ export default function AuthShowcase({ eyebrow, headline, text, points }) {
     <div className="relative hidden min-h-dvh flex-col justify-between border-r border-border px-10 py-10 lg:flex xl:px-16">
       <div className="flex items-center gap-3">
         <LogoMark size={34} />
-        <span className="font-display text-base font-medium tracking-[-0.01em] text-foreground">Finvesta</span>
+        <span className="font-display text-base font-medium tracking-[-0.01em] text-foreground">Finevestaa</span>
       </div>
 
       <div className="flex flex-col items-center py-6 text-center">
@@ -41,7 +41,7 @@ export default function AuthShowcase({ eyebrow, headline, text, points }) {
             </li>
           ))}
         </ul>
-        <p className="mt-8 text-2xs tracking-wide text-subtle-foreground">© Finvesta</p>
+        <p className="mt-8 text-2xs tracking-wide text-subtle-foreground">© Finevestaa</p>
       </div>
     </div>
   );

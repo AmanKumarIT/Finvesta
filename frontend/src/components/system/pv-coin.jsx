@@ -1,7 +1,7 @@
 /**
- * The Finvesta loader — the brand's moving mark.
+ * The Finevestaa loader — the brand's moving mark.
  *
- * The Finvesta emblem in a navy ellipse, a gold arc circling it (like the
+ * The Finevestaa emblem in a navy ellipse, a gold arc circling it (like the
  * swoosh in the logo) and a soft light sweeping across (styles under
  * ".fv-loader" in index.css). It appears on the auth screens (`CoinStage`) and
  * stands in as the loading animation (`CoinLoader`). Everything here is

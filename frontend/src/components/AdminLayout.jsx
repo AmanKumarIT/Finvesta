@@ -141,7 +141,7 @@ export default function AdminLayout() {
             <Link to="/admin" className="flex min-w-0 items-center gap-3">
               <LogoMark size={30} />
               <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="truncate font-display text-base leading-tight font-medium tracking-[-0.01em]">Finvesta</span>
+                <span className="truncate font-display text-base leading-tight font-medium tracking-[-0.01em]">Finevestaa</span>
                 <span className="inline-flex items-center gap-1.5 text-[0.625rem] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
                   <span className="size-1.5 rounded-full bg-success" aria-hidden="true" /> Admin panel
                 </span>

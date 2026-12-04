@@ -350,7 +350,7 @@ export default function Layout() {
           <Link to="/dashboard" className="flex min-w-0 items-center gap-3">
             <LogoMark size={30} />
             <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="truncate font-display text-base leading-tight font-medium tracking-[-0.01em]">Finvesta</span>
+              <span className="truncate font-display text-base leading-tight font-medium tracking-[-0.01em]">Finevestaa</span>
               <MemberBadge isCore={isCore} />
             </span>
           </Link>
@@ -375,7 +375,7 @@ export default function Layout() {
           <div className="flex items-center gap-3 px-6 pt-6 pb-7">
             <LogoMark size={32} />
             <div className="min-w-0">
-              <SheetTitle className="truncate font-display text-base font-medium tracking-[-0.01em]">Finvesta</SheetTitle>
+              <SheetTitle className="truncate font-display text-base font-medium tracking-[-0.01em]">Finevestaa</SheetTitle>
               <SheetDescription className="sr-only">All destinations</SheetDescription>
               <MemberBadge isCore={isCore} />
             </div>

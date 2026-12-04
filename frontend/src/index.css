@@ -274,9 +274,9 @@
 @import "tw-animate-css";
 
 /* ═══════════════════════════════════════════════════════════════════════
-   Finvesta — "Ivory & Navy" design system
+   Finevestaa — "Ivory & Navy" design system
    White surfaces, deep navy primary, emerald for growth and success, and
-   the Finvesta emblem in a navy ellipse as the brand's moving mark.
+   the Finevestaa emblem in a navy ellipse as the brand's moving mark.
    Core members get a deeper-navy variant (data-theme="core") — same tokens.
    Note: token names such as --gold, --border-gold and --brand-sun are kept
    from the previous theme so every component keeps working; they now carry
@@ -728,7 +728,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
-   The Finvesta loader
+   The Finevestaa loader
    The brand emblem in a navy ellipse, a gold arc circling it (like the swoosh
    in the logo) and a soft light sweeping across. Markup comes from
    components/system/pv-coin.jsx (and a hand-written copy in index.html for

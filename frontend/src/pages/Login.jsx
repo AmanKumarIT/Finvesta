@@ -64,7 +64,7 @@ function Login() {
             {/* Compact brand header (mobile / tablet) */}
             <div className="mb-8 flex flex-col items-center text-center lg:items-start lg:text-left">
               <CoinStage size={104} className="-mt-6 mb-1 lg:hidden" />
-              <p className="eyebrow mb-2.5 !text-primary">Finvesta</p>
+              <p className="eyebrow mb-2.5 !text-primary">Finevestaa</p>
               <h1 className="font-display text-[1.625rem] leading-[1.15] font-medium tracking-[-0.02em] text-foreground sm:text-[1.875rem]">
                 Welcome Back
               </h1>

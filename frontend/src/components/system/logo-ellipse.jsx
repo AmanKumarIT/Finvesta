@@ -1,11 +1,11 @@
 /**
- * The Finvesta emblem (globe, "F", rising bars and gold swoosh) inside a navy
- * ellipse. Cropped from /finvesta-logo.png, so no separate emblem file is
+ * The Finevestaa emblem (globe, "F", rising bars and gold swoosh) inside a navy
+ * ellipse. Cropped from /Finevestaa-logo.png, so no separate emblem file is
  * needed. Used by LogoMark (sidebars, headers) and the loader.
  */
 import { cn } from '@/lib/utils';
 
-// Size of /finvesta-logo.png, and the emblem's box inside it (wordmark excluded).
+// Size of /Finevestaa-logo.png, and the emblem's box inside it (wordmark excluded).
 const SRC = { w: 612, h: 408 };
 const EMBLEM = { x: 96, y: 11, w: 401, h: 229 };
 
@@ -34,7 +34,7 @@ export function LogoEllipse({ width, height, className, style }) {
           top: (height - boxH) / 2,
           width: boxW,
           height: boxH,
-          backgroundImage: 'url(/finvesta-logo.png)',
+          backgroundImage: 'url(/Finevestaa-logo.png)',
           backgroundRepeat: 'no-repeat',
           backgroundSize: `${(SRC.w * scale).toFixed(2)}px ${(SRC.h * scale).toFixed(2)}px`,
           backgroundPosition: `${(-EMBLEM.x * scale).toFixed(2)}px ${(-EMBLEM.y * scale).toFixed(2)}px`,

@@ -138,10 +138,7 @@ app.use(compression({
 const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:3000',
-  'https://finvesta.netlify.app',
-  'https://thefuturegrowth.in',
-  'https://www.thefuturegrowth.in',
-  'https://future-growth.vercel.app',
+  'www.finevestaa.com',
   process.env.FRONTEND_URL,
 ].filter(Boolean);
 

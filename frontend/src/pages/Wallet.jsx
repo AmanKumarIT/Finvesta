@@ -26,7 +26,7 @@ import {
 import { formatDateTime } from '@/lib/dates';
 import { payoutIdProblem } from '@/lib/payoutId';
 
-const WITHDRAWAL_OTP_DRAFT_KEY = 'finvesta.withdrawalOtpDraft.v1';
+const WITHDRAWAL_OTP_DRAFT_KEY = 'Finevestaa.withdrawalOtpDraft.v1';
 
 /** Under a history row on phones: fee, what arrives, where it goes, and why it was rejected. */
 function WithdrawalDetail({ w, fmt }) {
@@ -84,7 +84,7 @@ const removeStoredOtpDraft = () => {
 };
 
 // Shown before the status call returns; the server sends the same text.
-const FUTURE_NOVA_NOTICE = 'Finvesta is merging with Future Nova. Under the new guidelines, every member must make an investment or deposit of ₹10,000 to restart their income withdrawals.';
+const FUTURE_NOVA_NOTICE = 'Finevestaa is merging with Future Nova. Under the new guidelines, every member must make an investment or deposit of ₹10,000 to restart their income withdrawals.';
 
 export default function Wallet() {
   const navigate = useNavigate();
@@ -514,7 +514,7 @@ export default function Wallet() {
       <PageHeader
         eyebrow="Wallet"
         title="Your balances"
-        description="Everything you hold with Finvesta, and every withdrawal you have requested."
+        description="Everything you hold with Finevestaa, and every withdrawal you have requested."
       />
 
       <BlurFade>

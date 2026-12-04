@@ -25,7 +25,7 @@ import { LogoEllipse } from './logo-ellipse';
 
 // The emblem (globe, "F", rising bars, swoosh) from the brand logo, shown in a
 // navy ellipse so it reads on the light theme. `size` is the height; the
-// ellipse is 1.5x as wide. The artwork is cropped from /finvesta-logo.png.
+// ellipse is 1.5x as wide. The artwork is cropped from /Finevestaa-logo.png.
 export function LogoMark({ className, size = 40 }) {
   return <LogoEllipse width={Math.round(size * 1.5)} height={size} className={className} />;
 }
@@ -34,7 +34,7 @@ export function Wordmark({ className, subtitle }) {
   return (
     <span className={cn('flex min-w-0 flex-col leading-none', className)}>
       <span className="truncate font-display text-base font-medium tracking-[-0.01em] text-foreground">
-        Finvesta
+        Finevestaa
       </span>
       {subtitle ? <span className="mt-1.5 truncate text-[0.625rem] font-semibold tracking-[0.18em] text-primary/80 uppercase">{subtitle}</span> : null}
     </span>
