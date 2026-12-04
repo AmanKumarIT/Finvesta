@@ -139,6 +139,8 @@ const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:3000',
   'www.finevestaa.com',
+  'https://finevestaa.com',
+  'https://www.finevestaa.com',
   process.env.FRONTEND_URL,
 ].filter(Boolean);
 
